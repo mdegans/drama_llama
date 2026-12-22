@@ -57,7 +57,7 @@ tokenizers = { version = "0.20", optional = true, default-features = false, feat
     "onig",
 ] }
 
-derive_more = { version = "1", features = ["from"] }
+derive_more = { version = "1", features = ["display", "from"] }
 num = "0.4"
 uuid = { version = "1", features = ["v4"] }
 partial_sort = { version = "0.2.0" }
