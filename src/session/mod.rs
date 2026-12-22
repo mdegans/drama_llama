@@ -9103,6 +9103,41 @@ impl<B: Backend> Session<B> {
             .usage(outcome.usage)
             .build())
     }
+
+    /// The response for a call that just failed with
+    /// [`SessionError::GrammarViolation`] or
+    /// [`SessionError::SchemaViolation`], for a server that answers such
+    /// a turn as Anthropic does on models later than Claude 5.5: a
+    /// finished message with `stop_reason: "schema_enforcement_failed"`
+    /// ([`StopReason::SchemaEnforcementFailed`]), which a client must
+    /// discard, running none of its tool calls.
+    ///
+    /// The content is empty, which Anthropic allows ("can be empty or cut
+    /// short"), and deliberately so: a violation's `partial_output` can
+    /// carry a live frame marker, and a client that seated it would
+    /// poison the next ingest. The usage is [`Self::last_usage`]: the
+    /// failed call's, so call this before another call replaces it.
+    ///
+    /// [`StopReason::SchemaEnforcementFailed`]: misanthropic::response::StopReason::SchemaEnforcementFailed
+    pub fn schema_enforcement_failed(
+        &self,
+        id: uuid::Uuid,
+    ) -> misanthropic::response::Message {
+        let empty: crate::AssistantMessage =
+            std::iter::empty::<crate::Block>().collect();
+        let model = self
+            .engine
+            .model
+            .display_name()
+            .unwrap_or_else(|| "unknown".to_string());
+        misanthropic::response::Message::builder(model, empty)
+            .id(id.to_string())
+            .stop_reason(
+                misanthropic::response::StopReason::SchemaEnforcementFailed,
+            )
+            .usage(self.last_usage.clone())
+            .build()
+    }
 }
 
 /// The dialect actually used for tool-call enforcement and parsing.
@@ -9171,6 +9206,10 @@ fn tool_call_cap_for(
         None | Some(ToolChoice::Auto { .. }) => deferred
             .filter(|_| crate::output_config::structured(prompt).is_none())
             .map(|d| &d.grammar),
+        // `ToolChoice` is `#[non_exhaustive]`. A choice this crate
+        // predates never gets here with a grammar to count on: compiling
+        // it is refused (`ToolChoiceError::UnknownChoice`).
+        Some(_) => None,
     }?;
     // What the grammar matches after the last call (`dialect::emit`'s
     // `calls` rule): the section close, then any exit marker. Harmony's
@@ -9233,6 +9272,14 @@ fn dialect_grammar_for_prompt(
                 return Err(ToolChoiceError::UnknownTool(name.clone()).into());
             };
             (vec![tool], !disable_parallel_tool_use)
+        }
+        // `ToolChoice` is `#[non_exhaustive]`: a choice this crate
+        // predates cannot be enforced, and ignoring it would run the
+        // turn unconstrained without saying so.
+        other => {
+            return Err(
+                ToolChoiceError::UnknownChoice(format!("{other:?}")).into()
+            );
         }
     };
     let syntax = effective_tool_syntax(dialect);
@@ -9531,6 +9578,7 @@ fn resolve_grammar(
             Some(crate::ToolChoice::Any { .. }) => "Any",
             Some(crate::ToolChoice::Method { .. }) => "Method",
             Some(crate::ToolChoice::None) => "None",
+            Some(_) => "Unknown",
         };
         let n_tools = prompt.tools.as_deref().map(|f| f.len()).unwrap_or(0);
         tracing::debug!(
@@ -12751,6 +12799,23 @@ mod tests {
             session
         };
         let stop = [meant.len()];
+
+        // What a server answers for it: nothing of the violating output,
+        // the stop reason a client must discard on, and what the draw
+        // cost.
+        let mut failed = scripted(&stop);
+        assert!(failed.complete_response(&prompt).is_err());
+        let id = uuid::Uuid::new_v4();
+        let answer = failed.schema_enforcement_failed(id);
+        assert_eq!(
+            answer.stop_reason,
+            Some(misanthropic::response::StopReason::SchemaEnforcementFailed)
+        );
+        assert!(answer.inner.content.is_empty(), "{:?}", answer.inner);
+        assert_eq!(answer.id, id.to_string());
+        assert_eq!(&answer.usage, failed.last_usage());
+        assert!(answer.usage.output_tokens > 0, "{:?}", answer.usage);
+        assert_eq!(answer.tool_uses().count(), 0);
 
         let batch = scripted(&stop).complete_response(&prompt);
         assert!(

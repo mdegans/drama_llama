@@ -274,8 +274,9 @@ impl SchemaLimit {
 /// request's fault, a 400 `invalid_request_error`.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "{location}: more than {max} {counts} (at least {actual}); simplify \
-     the schema or split the request",
+    "Schema is too complex for compilation. {location}: more than {max} \
+     {counts} (at least {actual}); simplify the schema or split the \
+     request",
     counts = limit.counts()
 )]
 pub struct SchemaBudgetError {
@@ -1413,8 +1414,9 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             err.to_string(),
-            "tool `lookup` input_schema: more than 1 top-level properties \
-             (at least 2); simplify the schema or split the request"
+            "Schema is too complex for compilation. tool `lookup` \
+             input_schema: more than 1 top-level properties (at least 2); \
+             simplify the schema or split the request"
         );
     }
 }

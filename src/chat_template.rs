@@ -885,6 +885,9 @@ fn control_ttl_of(control: &CacheControl) -> CacheTtl {
         CacheControl::Ephemeral { ttl } => {
             ttl.clone().unwrap_or(CacheTtl::FiveMinutes)
         }
+        // `CacheControl` is `#[non_exhaustive]`: a kind this crate
+        // predates gets the shortest lifetime there is.
+        _ => CacheTtl::FiveMinutes,
     }
 }
 
@@ -934,7 +937,9 @@ fn auto_cache_target(prompt: &Prompt) -> Option<AutoCacheTarget> {
         // to compare, as in [`check_cache_controls`].
         let marker = match tool {
             MethodDef::Custom(c) => control_ttl(&c.cache_control),
-            MethodDef::Server(_) => None,
+            // ... nor is a kind of definition this crate predates
+            // (`MethodDef` is `#[non_exhaustive]`).
+            MethodDef::Server(_) | _ => None,
         };
         Some(AutoCacheTarget {
             at: PromptBreakpoint::AfterTools,
@@ -1020,6 +1025,9 @@ fn explicit_markers(prompt: &Prompt) -> Vec<Marker> {
                         Some(control_ttl(&c.cache_control)?)
                     }
                     MethodDef::Server(s) => s.is_cached().then_some(None)?,
+                    // A kind of definition this crate predates
+                    // (`#[non_exhaustive]`): no readable marker.
+                    _ => return None,
                 };
                 Some(Marker {
                     path: format!("tools.{i}"),
@@ -1151,6 +1159,9 @@ fn method_cache_ttl(def: &misanthropic::tool::MethodDef) -> Option<CacheTtl> {
     match def {
         MethodDef::Custom(c) => control_ttl(&c.cache_control),
         MethodDef::Server(s) => s.is_cached().then_some(CacheTtl::FiveMinutes),
+        // A kind of definition this crate predates (`#[non_exhaustive]`):
+        // no breakpoint it can read.
+        _ => None,
     }
 }
 
@@ -1165,6 +1176,9 @@ pub(crate) fn ttl_duration(ttl: &CacheTtl) -> std::time::Duration {
     match ttl {
         CacheTtl::FiveMinutes => std::time::Duration::from_secs(5 * 60),
         CacheTtl::OneHour => std::time::Duration::from_secs(60 * 60),
+        // `CacheTtl` is `#[non_exhaustive]`: a lifetime this crate
+        // predates is held for the shortest one, never longer than asked.
+        _ => std::time::Duration::from_secs(5 * 60),
     }
 }
 
@@ -1343,6 +1357,15 @@ fn build_messages(
             // Mid-conversation system turns (misanthropic ≥alpha.2).
             // HF templates broadly accept repeated system messages.
             Role::System => "system",
+            // `Role` is `#[non_exhaustive]`: a role this crate predates
+            // has no template slot, and dropping the turn would be
+            // silent loss.
+            other => {
+                return Err(ChatTemplateError::Jinja(format!(
+                    "message {index} has a role this renderer does not \
+                     know ({other:?}); it cannot be rendered"
+                )));
+            }
         };
         append_message(&mut out, role, index, &m.content, reingest, surfaces)?;
     }
@@ -1808,6 +1831,15 @@ pub(crate) fn image_source_hash(
             // render structurally valid up to that typed error.
             hasher.update(b"url:");
             hasher.update(url.as_bytes());
+        }
+        // `Image` is `#[non_exhaustive]`: a source this crate predates
+        // is never decoded (that errors later, typed), but it still
+        // gets a key unique to its content.
+        other => {
+            hasher.update(b"other:");
+            hasher.update(
+                serde_json::to_string(other).unwrap_or_default().as_bytes(),
+            );
         }
     }
     hasher.finalize().into()

@@ -84,12 +84,9 @@ sha2 = "0.10"
 # its templates `dictsort`.
 minijinja = { version = "2.24", features = ["loader", "json", "preserve_order"] }
 minijinja-contrib = { version = "2.24", features = ["pycompat"] }
-misanthropic = { version = "1.0.0-alpha.18", default-features = false, features = [
+misanthropic = { version = "1.0.0-alpha.28", default-features = false, features = [
     "partial-eq",
 ] }
-# `ModelInfo::created_at` is a `DateTime<Utc>`; misanthropic does not
-# re-export chrono, so converting a file mtime into one needs it here.
-chrono = "0.4"
 
 axum = { version = "0.8", optional = true }
 async-trait = { version = "0.1", optional = true }
@@ -126,11 +123,13 @@ rustyline = { version = "14", optional = true }
 schemars = { version = "1", optional = true }
 # Source of truth for the Agora `Soul` type the `soul_forge` example
 # generates — a mirror struct would drift. `seed` carries the reactor
-# seed-runner types (Soul lives there); the crate pins misanthropic
-# (=1.0.0-alpha.21 as of 0.62), which our caret req unifies with. Example-only: nothing in src/
+# seed-runner types (Soul lives there), and `misanthropic` is the feature
+# its `reactor` module is behind. The crate pins misanthropic exactly
+# (=1.0.0-alpha.28 as of 0.190), so its version and ours move together:
+# a newer misanthropic here needs an agentkit that pins it. Example-only: nothing in src/
 # references it, and the implicit `agora-agentkit` feature gates the
 # example target.
-agora-agentkit = { version = "0.62", optional = true, features = ["seed"] }
+agora-agentkit = { version = "0.190", optional = true, features = ["seed", "misanthropic"] }
 
 
 [features]
@@ -257,7 +256,7 @@ libc = "0.2"
 # `tests/blallama.rs` drives the blallama binary over HTTP with the
 # real API client. The library dependency above disables default
 # features (no HTTP); tests re-enable the client half.
-misanthropic = { version = "1.0.0-alpha.18", default-features = false, features = [
+misanthropic = { version = "1.0.0-alpha.28", default-features = false, features = [
     "partial-eq",
     "client",
     "rustls-tls",

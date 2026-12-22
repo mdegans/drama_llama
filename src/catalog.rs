@@ -21,7 +21,6 @@ use std::{
     time::SystemTime,
 };
 
-use chrono::{DateTime, Utc};
 use misanthropic::model::{
     Capabilities, Capability, ModelInfo, Models, ThinkingSupport,
 };
@@ -83,25 +82,25 @@ impl From<Advertised> for ModelInfo {
         info.max_input_tokens = ceiling;
         info.max_tokens = ceiling;
         if let Some(modified) = a.modified {
-            info.created_at = DateTime::<Utc>::from(modified);
+            info.created_at = modified;
         }
-        info.capabilities = Capabilities {
-            // Grammar-constrained decoding: every session can honor an
-            // `output_config` schema.
-            structured_outputs: Capability::from(true),
-            image_input: Capability::from(a.image_input),
-            thinking: ThinkingSupport {
-                supported: a.thinking,
-                types: if a.thinking {
-                    [("enabled".to_string(), Capability::from(true))].into()
-                } else {
-                    Default::default()
-                },
-            },
-            // No batches endpoint, no citations, no server-side tools, no
-            // context editing, no effort levels, no PDF ingestion.
-            ..Default::default()
-        };
+        // No batches endpoint, no citations, no server-side tools, no
+        // context editing, no effort levels, no PDF ingestion: the
+        // defaults. (The capability structs are `#[non_exhaustive]`, so
+        // they are filled in, not built.)
+        let mut capabilities = Capabilities::default();
+        // Grammar-constrained decoding: every session can honor an
+        // `output_config` schema.
+        capabilities.structured_outputs = Capability::from(true);
+        capabilities.image_input = Capability::from(a.image_input);
+        let mut thinking = ThinkingSupport::default();
+        thinking.supported = a.thinking;
+        if a.thinking {
+            thinking.types =
+                [("enabled".to_string(), Capability::from(true))].into();
+        }
+        capabilities.thinking = thinking;
+        info.capabilities = capabilities;
         info
     }
 }
@@ -424,7 +423,7 @@ where
         let info = match <Session<B> as FromPath>::peek(&path, &self.options) {
             Ok(mut info) => {
                 if let Some(modified) = stamp.modified {
-                    info.created_at = DateTime::<Utc>::from(modified);
+                    info.created_at = modified;
                 }
                 tracing::info!(
                     event = "model_metadata_read",
@@ -504,7 +503,7 @@ where
             return;
         };
         if let Some(modified) = stamp.modified {
-            info.created_at = DateTime::<Utc>::from(modified);
+            info.created_at = modified;
         }
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         cache.insert(name.to_string(), Cached { stamp, info });
@@ -551,7 +550,11 @@ mod tests {
         assert_eq!(info.display_name, "Qwen3.6 35B A3B");
         assert_eq!(info.max_input_tokens, 16384);
         assert_eq!(info.max_tokens, 16384);
-        assert_eq!(info.created_at.timestamp(), 1_700_000_000);
+        assert_eq!(
+            info.created_at,
+            std::time::UNIX_EPOCH
+                + std::time::Duration::from_secs(1_700_000_000)
+        );
         assert!(info.capabilities.structured_outputs == true);
         assert!(info.capabilities.image_input == true);
         assert!(info.capabilities.thinking.supported);
@@ -575,7 +578,7 @@ mod tests {
         assert_eq!(info.max_input_tokens, 512);
         assert!(!info.capabilities.thinking.supported);
         assert!(info.capabilities.thinking.types.is_empty());
-        assert_eq!(info.created_at, DateTime::<Utc>::UNIX_EPOCH);
+        assert_eq!(info.created_at, std::time::UNIX_EPOCH);
     }
 
     /// `/v1/models` advertises the per-model context: the smallest of
@@ -834,7 +837,7 @@ mod tests {
             let info = catalog.info("bogus.gguf").unwrap();
             assert_eq!(info.display_name, "Bogus");
             assert_eq!(info.max_input_tokens, 1024);
-            assert_ne!(info.created_at, DateTime::<Utc>::UNIX_EPOCH);
+            assert_ne!(info.created_at, std::time::UNIX_EPOCH);
 
             // The models() view carries the cached entry too.
             let models = catalog.models();
@@ -925,7 +928,7 @@ mod tests {
             assert!(!peeked.display_name.is_empty());
             assert!(peeked.max_input_tokens > 0);
             assert!(peeked.max_input_tokens <= 2048);
-            assert_ne!(peeked.created_at, DateTime::<Utc>::UNIX_EPOCH);
+            assert_ne!(peeked.created_at, std::time::UNIX_EPOCH);
             // Second read is the cached one (`ModelInfo` isn't
             // `PartialEq`; compare the fields that could differ).
             let again = catalog.info("model.gguf").unwrap();

@@ -713,10 +713,17 @@ where
             .into_iter()
             .map(|info| {
                 let name = info.id.name().to_string();
+                // RFC 3339, as `/v1/models` spells the same field:
+                // `created_at` is a `SystemTime`, and misanthropic's
+                // serializer is the one formatter for it in this build.
+                let modified_at = serde_json::to_value(&info)
+                    .ok()
+                    .and_then(|v| v.get("created_at").cloned())
+                    .unwrap_or(serde_json::Value::Null);
                 serde_json::json!({
                     "name": name,
                     "model": name,
-                    "modified_at": info.created_at.to_rfc3339(),
+                    "modified_at": modified_at,
                     "size": catalog.size(&name).unwrap_or(0),
                     "digest": "",
                     "details": {
@@ -1103,6 +1110,9 @@ where
         });
     }
 
+    // Read before `prompt` moves into the blocking closure.
+    let constrained = is_constrained(&prompt);
+
     // Closure returns the session in *both* arms so it can be restored to
     // the lock — otherwise a `complete_response` error drops it and the
     // next request reloads from disk. See `is_reusable_after` for the
@@ -1176,6 +1186,21 @@ where
         let _ = bus.send(StreamProbeMsg::SessionEnd { id });
     }
 
+    // Every draw broke its constraint: answered as Anthropic answers it
+    // on models later than Claude 5.5, not as a 500.
+    let result = match result {
+        Err(e) if constrained && never_matched(&e) => {
+            error!(
+                error = %e,
+                resamples,
+                "no draw satisfied the request's schema; answering \
+                 stop_reason schema_enforcement_failed",
+            );
+            Ok(session.schema_enforcement_failed(id))
+        }
+        other => other,
+    };
+
     match &result {
         Ok(_) => {
             lock.replace(session);
@@ -1212,14 +1237,39 @@ enum Resample<'r> {
     /// round trip.
     GrammarViolation(&'r drama_llama::SessionError),
     /// Constrained output that finished but does not match its schema —
-    /// the backstop behind the grammar. Never answered with a 200:
-    /// resampled warm, and a 500 `api_error` if every draw breaks it.
+    /// the backstop behind the grammar. Never answered as a usable turn:
+    /// resampled warm, and `stop_reason: schema_enforcement_failed` with
+    /// no content if every draw breaks it.
     SchemaViolation(&'r drama_llama::SessionError),
     /// A cut turn looping identical calls into the budget
     /// ([`loops_a_call`]). Any other cut turn — `max_tokens`, a stop
     /// sequence — is not one of these: it succeeds with that stop
     /// reason, as on Anthropic (#121).
     CallLoop,
+}
+
+/// Whether the request asked for output under a schema: tools (a call's
+/// shape and input are grammar-constrained) or an `output_config` format.
+/// A request with neither can only break the turn contract by ending
+/// inside an unclosed thought, which is no schema's failure.
+fn is_constrained(prompt: &Prompt) -> bool {
+    let tools = prompt.tools.as_ref().is_some_and(|tools| !tools.is_empty());
+    let format = prompt
+        .output_config
+        .as_ref()
+        .is_some_and(|config| config.format.is_some());
+    tools || format
+}
+
+/// The two errors that mean a draw's output did not satisfy its
+/// constraint.
+fn never_matched(e: &drama_llama::SessionError) -> bool {
+    use drama_llama::SessionError;
+    matches!(
+        e,
+        SessionError::GrammarViolation { .. }
+            | SessionError::SchemaViolation { .. }
+    )
 }
 
 fn resample_reason(
@@ -1964,6 +2014,44 @@ mod tests {
         let message = value["error"]["message"].as_str().unwrap();
         assert!(message.contains("tool `lookup`"), "{message}");
         assert!(message.contains("more than 1 top-level"), "{message}");
+        // Anthropic's sentence for a schema past its limits (a 400 too),
+        // so a client matching on it reads both servers the same way.
+        assert!(
+            message.contains("Schema is too complex for compilation."),
+            "{message}"
+        );
+    }
+
+    /// Only the two constraint errors, on a request that had a schema to
+    /// break, become `schema_enforcement_failed`. A request with neither
+    /// tools nor an output format keeps its error.
+    #[test]
+    fn only_a_constrained_request_fails_schema_enforcement() {
+        use drama_llama::SessionError;
+
+        let plain = Prompt::default();
+        assert!(!is_constrained(&plain));
+        let no_tools = Prompt {
+            tools: Some(Vec::new()),
+            ..Prompt::default()
+        };
+        assert!(!is_constrained(&no_tools));
+        let tool = drama_llama::Tool::builder("lookup")
+            .description("d")
+            .schema(serde_json::json!({"type": "object"}))
+            .build()
+            .unwrap();
+        assert!(is_constrained(&Prompt::default().add_tool(tool)));
+        let format = misanthropic::prompt::OutputConfig::json_schema(
+            serde_json::json!({"type": "object"}),
+        );
+        assert!(is_constrained(&Prompt::default().output_config(format)));
+
+        assert!(never_matched(&SessionError::GrammarViolation {
+            partial_output: drama_llama::prompt::Content(Vec::new()),
+        }));
+        assert!(never_matched(&schema_violation()));
+        assert!(!never_matched(&SessionError::TrailingMedia));
     }
 
     /// The flags default to the library's limits.
