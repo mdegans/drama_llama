@@ -189,6 +189,12 @@ pub fn grammar_for_tool_choice(
             };
             vec![tool]
         }
+        // `ToolChoice` is `#[non_exhaustive]`: a choice this crate
+        // predates cannot be enforced, and ignoring it would run the
+        // turn unconstrained without saying so.
+        other => {
+            return Err(ToolChoiceError::UnknownChoice(format!("{other:?}")));
+        }
     };
 
     let source = build_grammar_source(
@@ -452,6 +458,9 @@ pub enum ToolChoiceError {
     NoTools,
     #[error("tool_choice picked unknown tool `{0}`")]
     UnknownTool(String),
+    /// A kind of `tool_choice` this crate does not know.
+    #[error("tool_choice is of a kind this server does not support: {0}")]
+    UnknownChoice(String),
     #[error("compiled grammar is invalid: {0}")]
     Grammar(#[from] GrammarError),
     /// A tool's `input_schema` has no grammar: too complex, or

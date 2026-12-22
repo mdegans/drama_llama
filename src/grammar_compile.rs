@@ -96,8 +96,8 @@ pub enum SchemaError {
     /// The grammar would pass `limit` `what`s — 8 MiB of source, or
     /// 2^18 rules: compilation stops there rather than build it.
     #[error(
-        "schema is too complex: its compiled grammar would exceed \
-         {limit} {what}"
+        "Schema is too complex for compilation. Its compiled grammar \
+         would exceed {limit} {what}."
     )]
     TooComplex { what: &'static str, limit: usize },
     /// An `enum` with no members: no value satisfies it.

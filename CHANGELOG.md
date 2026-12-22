@@ -6,6 +6,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **blallama answers a turn that never satisfied its schema as Anthropic
+  does: HTTP 200 with `stop_reason: "schema_enforcement_failed"`.** When
+  every draw of a request with tools or an `output_config` format ends in
+  a grammar or schema violation (after the bounded resamples), the answer
+  used to be a 500 `api_error`. It is now a finished message with that
+  stop reason, **no content**, and the last draw's `usage`: what Claude
+  models later than 5.5 return. A client must discard it and run no tool
+  call (misanthropic's `Disposition::Discard`). The content is empty on
+  purpose: a violation's partial output can carry a live frame marker.
+  A request with neither tools nor a format keeps its error (it can only
+  have ended inside an unclosed thought). New:
+  `Session::schema_enforcement_failed`.
+- **A schema past the limits is refused in Anthropic's words.** The 400
+  `invalid_request_error` for `SchemaError::TooComplex` and
+  `SchemaBudgetError` now begins `Schema is too complex for compilation.`
+  (Anthropic's message for the same refusal), followed, as before, by
+  which limit was passed and where.
+- **misanthropic 1.0.0-alpha.28** (was alpha.18). `ModelInfo::created_at`
+  is a `SystemTime`, so the `chrono` dependency is gone. misanthropic's
+  enums are `#[non_exhaustive]` now: a `Role` or `tool_choice` this crate
+  does not know is a typed error (`ChatTemplateError`,
+  `ToolChoiceError::UnknownChoice`), never a dropped turn or an
+  unconstrained one; an unknown cache-control kind or TTL is held for five
+  minutes, the shortest lifetime. A client on alpha.28 that sends
+  `temperature`, `top_p` or `top_k` to blallama must be built with
+  `Client::api_version(ApiVersion::V2023_06_01)`: on its default version
+  the client refuses to send them.
+- **agora-agentkit 0.190** (was 0.62) for the `soul_forge` example, the
+  first release that pins misanthropic alpha.28. It pins misanthropic
+  exactly, so the two move together from here.
+
 ### Added
 
 - **blallama: `GET /health` and `GET /version`.** `/health` answers

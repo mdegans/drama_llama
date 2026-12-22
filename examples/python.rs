@@ -260,7 +260,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let message = transport.send(&chat).await?;
 
         if args.common.verbose {
-            println!("Assistant reply:\n\n{}", message.markdown_verbose());
+            println!("Assistant reply:\n\n{}", message.markdown_verbose()?);
         }
 
         if let Some(call) = message.tool_use() {
@@ -303,9 +303,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "{}",
         if args.common.verbose {
-            chat.markdown_verbose().to_string()
+            chat.markdown_verbose()?.to_string()
         } else {
-            chat.markdown().to_string()
+            chat.markdown()?.to_string()
         }
     );
 
