@@ -374,7 +374,8 @@ fn file_call(
     // not ephemeral: a seat sits idle while the other five take their
     // turns, easily past the 5-minute sweep — which would drop its
     // snapshots and re-prefill the whole transcript every phase.
-    seat.prompt.cache_windowed_with(2, CacheControl::one_hour());
+    seat.prompt
+        .cache_windowed_with(2, CacheControl::one_hour())?;
     Ok((filing, counts))
 }
 
@@ -403,7 +404,7 @@ fn rule_call(
     // One-hour tail window; see `file_call` for why not ephemeral.
     judge
         .prompt
-        .cache_windowed_with(2, CacheControl::one_hour());
+        .cache_windowed_with(2, CacheControl::one_hour())?;
     Ok((ruling, counts))
 }
 

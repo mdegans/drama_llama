@@ -287,10 +287,37 @@ fn dump_path(cli: &Cli) -> Option<PathBuf> {
             None => PathBuf::from("chat"),
         },
     };
-    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let stamp = utc_stamp(std::time::SystemTime::now());
     let mut name = base.into_os_string();
     name.push(format!(".{stamp}.json"));
     Some(name.into())
+}
+
+/// `time` as `YYYYMMDDTHHMMSSZ`, in UTC. A time before 1970 is stamped as
+/// 1970's first second: the stamp only has to tell one session's file
+/// from another's.
+fn utc_stamp(time: std::time::SystemTime) -> String {
+    let secs = time
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let (days, rem) = (secs / 86_400, secs % 86_400);
+    // Days since 1970-01-01 to a civil date (Howard Hinnant's
+    // `civil_from_days`), in eras of 400 years starting on 0000-03-01.
+    let z = days + 719_468;
+    let (era, doe) = (z / 146_097, z % 146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    format!(
+        "{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z",
+        rem / 3_600,
+        rem % 3_600 / 60,
+        rem % 60
+    )
 }
 
 /// Write `prompt` to `path`, if dumping.
@@ -348,6 +375,8 @@ fn describe_choice(choice: &tool::Choice) -> String {
         tool::Choice::Any { .. } => "any (must call a tool)".into(),
         tool::Choice::None => "none (calls forbidden, defs kept)".into(),
         tool::Choice::Method { name, .. } => format!("must call {name}"),
+        // `Choice` is non-exhaustive: name what this build cannot.
+        other => format!("{other:?} (not known to this build)"),
     }
 }
 
@@ -377,7 +406,10 @@ fn recap(prompt: &Prompt, cli: &Cli) {
         }
         println!("── {:?} ──", message.role);
         for block in blocks {
-            println!("{}", block.markdown_verbose());
+            match block.markdown_verbose() {
+                Ok(markdown) => println!("{markdown}"),
+                Err(e) => eprintln!("(a block could not be shown: {e})"),
+            }
         }
     }
     if cli.recap > 0 {
@@ -576,4 +608,32 @@ fn pay_line(counts: &TokenCounts) -> String {
         counts.cache_read_input_tokens.unwrap_or(0),
         counts.output_tokens,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::utc_stamp;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn utc_stamp_matches_the_calendar() {
+        for (secs, stamp) in [
+            (0, "19700101T000000Z"),
+            // A leap day in a century year that is a leap year…
+            (951_782_400, "20000229T000000Z"),
+            (1_766_422_923, "20251222T170203Z"),
+            (1_835_395_199, "20280228T235959Z"),
+            // …and the day after February in one that is not.
+            (4_107_542_400, "21000301T000000Z"),
+        ] {
+            assert_eq!(
+                utc_stamp(UNIX_EPOCH + Duration::from_secs(secs)),
+                stamp
+            );
+        }
+        assert_eq!(
+            utc_stamp(UNIX_EPOCH - Duration::from_secs(1)),
+            "19700101T000000Z"
+        );
+    }
 }

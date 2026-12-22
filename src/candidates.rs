@@ -1605,8 +1605,7 @@ mod tests {
         let n = 10;
         let mut candidates = Candidates::new(n).unwrap();
 
-        for i in 0..n {
-            let data = &mut candidates.data[i];
+        for (i, data) in candidates.data.iter_mut().enumerate().take(n) {
             // we only need to test the id, since the other fields are on the
             // same struct and we're only testing for presence. Unless somehow
             // `new` is broken, this should always be `i`. It is also
@@ -1788,8 +1787,8 @@ mod tests {
         let n: usize = 10;
         let mut c = Candidates::new(n).unwrap();
 
-        for i in 0..n {
-            c.data[i].logit = -(i as f32).exp();
+        for (i, data) in c.data.iter_mut().enumerate().take(n) {
+            data.logit = -(i as f32).exp();
         }
 
         let token = c.sample_token_greedy();
@@ -1857,11 +1856,11 @@ mod tests {
         let n: usize = 10;
         let mut c = Candidates::new(n).unwrap();
 
-        for i in 0..5 {
-            c.data[i].logit = -0.1;
+        for data in &mut c.data[0..5] {
+            data.logit = -0.1;
         }
-        for i in 5..10 {
-            c.data[i].logit = -0.2;
+        for data in &mut c.data[5..10] {
+            data.logit = -0.2;
         }
 
         let tokens = c.split_p(1.try_into().unwrap(), None);
@@ -1875,11 +1874,11 @@ mod tests {
         let n: usize = 10;
         let mut c = Candidates::new(n).unwrap();
 
-        for i in 0..5 {
-            c.data[i].logit = -0.1;
+        for data in &mut c.data[0..5] {
+            data.logit = -0.1;
         }
-        for i in 5..10 {
-            c.data[i].logit = -0.2;
+        for data in &mut c.data[5..10] {
+            data.logit = -0.2;
         }
 
         let tokens = c.split_l(1.try_into().unwrap(), None);
@@ -1894,8 +1893,8 @@ mod tests {
         // > max_temp (the guard at the top of apply_entropy).
         let n = 5;
         let mut c = Candidates::new(n).unwrap();
-        for i in 0..n {
-            c.data[i].logit = -(i as f32);
+        for (i, data) in c.data.iter_mut().enumerate().take(n) {
+            data.logit = -(i as f32);
         }
         let original: Vec<f32> = c.iter().map(|d| d.logit).collect();
         let out = c.apply_entropy(2.0, 1.0, 1.0);
@@ -1913,8 +1912,8 @@ mod tests {
         // debug builds), and (c) leave the top candidate still on top.
         let n = 10;
         let mut c = Candidates::new(n).unwrap();
-        for i in 0..n {
-            c.data[i].logit = -(i as f32);
+        for (i, data) in c.data.iter_mut().enumerate().take(n) {
+            data.logit = -(i as f32);
         }
         let out = c.apply_entropy(0.5, 2.0, 1.0);
         assert_eq!(out.len(), NonZeroUsize::new(n).unwrap());
@@ -1929,8 +1928,8 @@ mod tests {
         // t == 1.0 is a no-op: logits unchanged, softmax cache preserved.
         let n = 5;
         let mut c = Candidates::new(n).unwrap();
-        for i in 0..n {
-            c.data[i].logit = -(i as f32);
+        for (i, data) in c.data.iter_mut().enumerate().take(n) {
+            data.logit = -(i as f32);
         }
         let c = c.softmax(None);
         assert!(c.softmax_applied_to.is_some());
@@ -1956,8 +1955,8 @@ mod tests {
         // t <= 0 collapses to greedy: a single candidate, the argmax.
         let n = 5;
         let mut c = Candidates::new(n).unwrap();
-        for i in 0..n {
-            c.data[i].logit = i as f32; // argmax is id 4
+        for (i, data) in c.data.iter_mut().enumerate().take(n) {
+            data.logit = i as f32; // argmax is id 4
         }
         let out = c.temperature(0.0);
         assert_eq!(out.len(), NonZeroUsize::new(1).unwrap());
@@ -1980,8 +1979,8 @@ mod tests {
         c.data[0].logit = 5.0;
         c.data[1].logit = 3.0;
         c.data[2].logit = 1.0;
-        for i in 3..n {
-            c.data[i].logit = 0.0;
+        for data in c.data.iter_mut().take(n).skip(3) {
+            data.logit = 0.0;
         }
         let out = c.tail_free(0.3.try_into().unwrap(), 1.try_into().unwrap());
         // At z=0.3 the cumulative second-derivative mass crosses early —
